@@ -1,8 +1,10 @@
 const dns = require('dns');
 const mongoose = require('mongoose');
 
+let memoryServer = null;
+
 /**
- * Connect to MongoDB using MONGO_URI from environment variables.
+ * Connect to MongoDB using MONGO_URI, with optional local dev fallback if Atlas/local mongod is unavailable.
  */
 async function connectDB() {
   const mongoUri =
@@ -20,9 +22,26 @@ async function connectDB() {
     }
   }
 
-  const conn = await mongoose.connect(mongoUri);
-  console.log(`MongoDB connected: ${conn.connection.host}`);
-  return conn;
+  try {
+    const conn = await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });
+    console.log(`MongoDB connected: ${conn.connection.host}`);
+    return conn;
+  } catch (err) {
+    // Fallback to local mongodb-memory-server in development if installed
+    let MongoMemoryServer;
+    try {
+      ({ MongoMemoryServer } = require('mongodb-memory-server'));
+    } catch {
+      throw err;
+    }
+
+    console.warn(`Primary MongoDB unavailable (${err.message}). Starting local in-memory MongoDB...`);
+    memoryServer = await MongoMemoryServer.create();
+    const memUri = memoryServer.getUri('projectmanager');
+    const conn = await mongoose.connect(memUri);
+    console.log(`Local MongoDB memory server connected: ${conn.connection.host}`);
+    return conn;
+  }
 }
 
 module.exports = connectDB;
